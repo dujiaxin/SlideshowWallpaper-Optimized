@@ -138,8 +138,11 @@ public class ImageListActivity extends AppCompatActivity {
                 public void onClick(DialogInterface dialog, int which) {
                     for (ImageInfo imageInfo : selectedImages) {
                         manager.removeUri(imageInfo.getUri());
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT && imageInfo.getSize() > 0 && !manager.hasImageUri(imageInfo.getUri())) {
-                            getContentResolver().releasePersistableUriPermission(imageInfo.getUri(), Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        try {
+                            getContentResolver().releasePersistableUriPermission(
+                                    imageInfo.getUri(), Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        } catch (SecurityException | IllegalArgumentException ignored) {
+                            // The provider may already have removed the grant.
                         }
                     }
                     imageListAdapter.delete(selectedImages);
@@ -183,7 +186,7 @@ public class ImageListActivity extends AppCompatActivity {
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         List<Uri> uris = new LinkedList<>();
-        if (requestCode == REQUEST_CODE_FILE && resultCode == Activity.RESULT_OK) {
+        if (requestCode == REQUEST_CODE_FILE && resultCode == Activity.RESULT_OK && data != null) {
             ClipData clipData = data.getClipData();
             if (clipData == null) {
                 Uri uri = data.getData();
@@ -208,17 +211,20 @@ public class ImageListActivity extends AppCompatActivity {
     }
 
     private boolean takePermission(Uri uri) {
-        boolean takePermissionSuccess = true;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
-            ContentResolver res = getContentResolver();
-            int perms = res.getPersistedUriPermissions().size();
-            res.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
-
-            // If taking the permission was unsuccessful (e.g. because the limit was reached), Don't add the uri
-            if (res.getPersistedUriPermissions().size() <= perms) {
-                takePermissionSuccess = false;
-            }
+        if (uri == null) {
+            return false;
         }
-        return takePermissionSuccess;
+        try {
+            ContentResolver resolver = getContentResolver();
+            resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            for (android.content.UriPermission grant : resolver.getPersistedUriPermissions()) {
+                if (grant.isReadPermission() && uri.equals(grant.getUri())) {
+                    return true;
+                }
+            }
+        } catch (SecurityException | IllegalArgumentException ignored) {
+            // An unavailable URI cannot be added for later use.
+        }
+        return false;
     }
 }

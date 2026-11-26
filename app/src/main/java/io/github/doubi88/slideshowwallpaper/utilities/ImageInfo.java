@@ -23,15 +23,11 @@ import android.net.Uri;
 
 public class ImageInfo {
 
-    private Uri uri;
-    private String name;
-    private int size;
-    private Bitmap image;
+    private final Uri uri;
+    private final Bitmap image;
 
-    public ImageInfo(Uri uri, String name, int size, Bitmap image) {
+    public ImageInfo(Uri uri, Bitmap image) {
         this.uri = uri;
-        this.name = name;
-        this.size = size;
         this.image = image;
     }
 
@@ -39,33 +35,17 @@ public class ImageInfo {
         return uri;
     }
 
-    public String getName() {
-        return name;
-    }
-
-    public int getSize() {
-        return size;
-    }
-
     public Bitmap getImage() {
         return image;
     }
 
-    public void setImage(Bitmap image) {
-        this.image = image;
-    }
-
     @Override
-    public boolean equals(Object obj) {
-        boolean result = false;
-        if ((obj != null) && (obj instanceof ImageInfo)) {
-            result = ((obj == this) || (((ImageInfo) obj).getUri().equals(getUri())));
-        }
-        return result;
+    public boolean equals(Object other) {
+        return other instanceof ImageInfo && uri.equals(((ImageInfo) other).uri);
     }
 
     @Override
     public int hashCode() {
-        return getUri().hashCode();
+        return uri.hashCode();
     }
 }

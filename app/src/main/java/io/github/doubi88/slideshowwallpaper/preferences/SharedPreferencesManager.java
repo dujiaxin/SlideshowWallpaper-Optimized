@@ -32,7 +32,6 @@ import io.github.doubi88.slideshowwallpaper.R;
 public class SharedPreferencesManager {
 
     private static final String PREFERENCE_KEY_ORDERING = "ordering";
-    private static final String PREFERENCE_KEY_LAST_UPDATE = "last_update";
     private static final String PREFERENCE_KEY_LAST_INDEX = "last_index";
     private static final String PREFERENCE_KEY_URI_LIST = "pick_images";
     private static final String PREFERENCE_KEY_URI_LIST_RANDOM = "uri_list_random";
@@ -130,7 +129,8 @@ public class SharedPreferencesManager {
 
     public Ordering getCurrentOrdering(Resources r) {
         String value = preferences.getString(PREFERENCE_KEY_ORDERING, "selection");
-        return Ordering.forValue(value, r);
+        Ordering ordering = Ordering.forValue(value, r);
+        return ordering == null ? Ordering.SELECTION : ordering;
     }
 
     public List<Uri> getImageUris(@NonNull Ordering ordering) {
@@ -171,58 +171,33 @@ public class SharedPreferencesManager {
         boolean result = false;
         if (!list.contains(uri)) {
             result = list.add(uri);
-            for (Ordering ordering : Ordering.values()) {
-                saveUriList(ordering.sort(list), ordering.getPreferenceKey());
-            }
+            saveUriLists(list);
         }
         return result;
     }
 
-    private void saveUriList(List<Uri> uris, String preferenceKey) {
-        StringBuilder listBuilder = new StringBuilder();
-        for (int i = 0; i < uris.size(); i++) {
-            Uri uri = uris.get(i);
-            listBuilder.append(uri.toString());
-
-            if (i + 1 < uris.size()) {
-                listBuilder.append(";");
-            }
-        }
+    private void saveUriLists(List<Uri> uris) {
         SharedPreferences.Editor editor = preferences.edit();
-        editor.putString(preferenceKey, listBuilder.toString());
+        for (Ordering ordering : Ordering.values()) {
+            editor.putString(ordering.getPreferenceKey(), android.text.TextUtils.join(";", ordering.sort(uris)));
+        }
         editor.apply();
     }
 
     public void removeUri(Uri uri) {
         List<Uri> uris = getImageUris(Ordering.SELECTION);
-        uris.remove(uri);
-        for (Ordering ordering : Ordering.values()) {
-            saveUriList(ordering.sort(uris), ordering.getPreferenceKey());
+        if (uris.remove(uri)) {
+            saveUriLists(uris);
         }
     }
 
     public int getCurrentIndex() {
-        int result = preferences.getInt(PREFERENCE_KEY_LAST_INDEX, 0);
-        String[] uris = getUriList(Ordering.SELECTION);
-        while (result >= uris.length) {
-            result -= uris.length;
-        }
-        return result;
+        return preferences.getInt(PREFERENCE_KEY_LAST_INDEX, 0);
     }
 
     public void setCurrentIndex(int index) {
         SharedPreferences.Editor editor = preferences.edit();
         editor.putInt(PREFERENCE_KEY_LAST_INDEX, index);
-        editor.apply();
-    }
-
-    public long getLastUpdate() {
-        return preferences.getLong(PREFERENCE_KEY_LAST_UPDATE, 0);
-    }
-
-    public void setLastUpdate(long value) {
-        SharedPreferences.Editor editor = preferences.edit();
-        editor.putLong(PREFERENCE_KEY_LAST_UPDATE, value);
         editor.apply();
     }
 
@@ -241,7 +216,8 @@ public class SharedPreferencesManager {
 
     public TooWideImagesRule getTooWideImagesRule(Resources r) {
         String value = preferences.getString(PREFERENCE_KEY_TOO_WIDE_IMAGES_RULE, TooWideImagesRule.SCALE_DOWN.getValue(r));
-        return TooWideImagesRule.forValue(value, r);
+        TooWideImagesRule rule = TooWideImagesRule.forValue(value, r);
+        return rule == null ? TooWideImagesRule.SCALE_DOWN : rule;
     }
 
     public boolean getAntiAlias() {

@@ -8,3 +8,10 @@
 .externalNativeBuild
 app/Keystore
 
+
+# Local Android outputs and signing material
+/app/build/
+*.jks
+*.keystore
+*.p12
+*.pfx

@@ -1,4 +1,11 @@
 <!-- Improved compatibility of back to top link: See: https://github.com/othneildrew/Best-README-Template/pull/73 -->
+
+## OnePlus 12R fork
+
+This Java fork targets the OnePlus 12R running OxygenOS 16.0.5 and retains the upstream Android 5.0 minimum. It uses the actual wallpaper surface size and retains document-picker access to selected images. The package ID is `io.github.dujiaxin.slideshowwallpaper`, allowing it to coexist with the upstream app.
+
+Run `./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease` with JDK 17 and Android SDK 35. The debug APK is installable and the release APK is unsigned. See [publishing and installation](publishing/README.md) for personal F-Droid and GitHub Pages setup, signing, and checks to run on the phone. The original README follows.
+
 <a name="readme-top"></a>
 <!--
 *** Thanks for checking out the Best-README-Template. If you have a suggestion

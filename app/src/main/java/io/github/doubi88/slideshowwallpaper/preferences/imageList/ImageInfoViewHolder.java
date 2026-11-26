@@ -19,7 +19,6 @@
 package io.github.doubi88.slideshowwallpaper.preferences.imageList;
 
 import android.graphics.Bitmap;
-import android.graphics.Matrix;
 import android.net.Uri;
 import android.os.AsyncTask;
 
@@ -38,13 +37,13 @@ import java.util.List;
 import io.github.doubi88.slideshowwallpaper.R;
 import io.github.doubi88.slideshowwallpaper.listeners.OnSelectListener;
 import io.github.doubi88.slideshowwallpaper.utilities.ImageInfo;
-import io.github.doubi88.slideshowwallpaper.utilities.ImageLoader;
+import io.github.doubi88.slideshowwallpaper.utilities.AsyncTaskLoadImages;
 import io.github.doubi88.slideshowwallpaper.utilities.ProgressListener;
 
 public class ImageInfoViewHolder extends RecyclerView.ViewHolder implements ProgressListener<Uri, BigDecimal, List<ImageInfo>> {
 
     private final int height;
-    private final int width;
+    private AsyncTaskLoadImages thumbnailTask;
     private ImageInfo imageInfo;
 
     private boolean imageIsSelected;
@@ -73,17 +72,37 @@ public class ImageInfoViewHolder extends RecyclerView.ViewHolder implements Prog
         progressBar = itemView.findViewById(R.id.progress_bar);
 
         height = imageView.getResources().getDimensionPixelSize(R.dimen.image_preview_height);
-        width = itemView.getWidth();
     }
 
-    public void setUri(Uri uri) {
-        DeselectImage();
-        if (imageInfo == null || !uri.equals(imageInfo.getUri())) {
-            imageInfo = ImageLoader.loadFileNameAndSize(uri, imageView.getContext());
+    public void bind(Uri uri, boolean selected) {
+        clear();
+        imageInfo = new ImageInfo(uri, null);
+        if (selected) {
+            SelectImage();
+        } else {
+            DeselectImage();
         }
+        progressBar.setVisibility(View.VISIBLE);
+        int width = itemView.getWidth() > 0 ? itemView.getWidth() : height;
+        thumbnailTask = new AsyncTaskLoadImages(itemView.getContext().getApplicationContext(),
+                width, height);
+        thumbnailTask.addProgressListener(this);
+        thumbnailTask.execute(uri);
+    }
+
+    public void clear() {
+        if (thumbnailTask != null) {
+            thumbnailTask.cancel(true);
+            thumbnailTask = null;
+        }
+        imageView.setImageDrawable(null);
+        imageInfo = null;
     }
 
     private void toggleSelection() {
+        if (imageInfo == null) {
+            return;
+        }
         if (imageIsSelected) {
             DeselectImage();
             notifyOnImageDeselected();
@@ -112,34 +131,38 @@ public class ImageInfoViewHolder extends RecyclerView.ViewHolder implements Prog
         imageIsSelected = true;
     }
 
-    public Uri getUri() {
-        return imageInfo.getUri();
-    }
-
     @Override
-    public void onProgressChanged(AsyncTask<Uri, BigDecimal, List<ImageInfo>> task, BigDecimal current, BigDecimal max) {
-        progressBar.setMax(max.intValue());
-        progressBar.setProgress(current.intValue());
-    }
-
-    @Override
-    public void onTaskFinished(AsyncTask<Uri, BigDecimal, List<ImageInfo>> task, List<ImageInfo> imageInfos) {
-        if (imageInfos.size() == 1) {
-            imageInfo = imageInfos.get(0);
-            if (imageInfo.getImage() != null) {
-                Matrix matrix = ImageLoader.calculateMatrixScaleToFit(imageInfo.getImage(), width, height, false);
-                imageView.setImageBitmap(Bitmap.createBitmap(imageInfo.getImage(), 0, 0, imageInfo.getImage().getWidth(), imageInfo.getImage().getHeight(), matrix, false));
-            }
-            progressBar.setVisibility(View.GONE);
-
+    public void onProgressChanged(AsyncTask<Uri, BigDecimal, List<ImageInfo>> task,
+                                  BigDecimal current, BigDecimal max) {
+        if (task == thumbnailTask) {
+            progressBar.setMax(max.intValue());
+            progressBar.setProgress(current.intValue());
         }
     }
 
     @Override
-    public void onTaskCancelled(AsyncTask<Uri, BigDecimal, List<ImageInfo>> task, List<ImageInfo> imageInfos) {
+    public void onTaskFinished(AsyncTask<Uri, BigDecimal, List<ImageInfo>> task,
+                               List<ImageInfo> imageInfos) {
+        if (task != thumbnailTask) {
+            onTaskCancelled(task, imageInfos);
+            return;
+        }
+        thumbnailTask = null;
+        if (imageInfos.size() == 1) {
+            Bitmap thumbnail = imageInfos.get(0).getImage();
+            imageView.setImageBitmap(thumbnail);
+        }
+        progressBar.setVisibility(View.GONE);
+    }
+
+    @Override
+    public void onTaskCancelled(AsyncTask<Uri, BigDecimal, List<ImageInfo>> task,
+                                List<ImageInfo> imageInfos) {
         if (imageInfos != null) {
             for (ImageInfo info : imageInfos) {
-                info.getImage().recycle();
+                if (info.getImage() != null) {
+                    info.getImage().recycle();
+                }
             }
         }
     }

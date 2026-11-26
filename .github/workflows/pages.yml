@@ -1,0 +1,70 @@
+name: Publish signed F-Droid repository
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fdroid-pages
+  cancel-in-progress: false
+
+jobs:
+  package:
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: fdroid-pages
+          persist-credentials: false
+      - name: Check public repository layout
+        run: |
+          test -f public/fdroid/repo/index.jar
+          test -f public/fdroid/repo/entry.jar
+          test -f public/fdroid/repo/index-v2.json
+          test -z "$(find public -type l -print -quit)"
+          test -z "$(find public \( -name '*.jks' -o -name '*.p12' -o -name '*.keystore' -o -name 'config.yml' \) -print -quit)"
+          jarsigner -verify public/fdroid/repo/entry.jar | tee "${RUNNER_TEMP}/verify-index"
+          grep -q '^jar verified\.' "${RUNNER_TEMP}/verify-index"
+          python3 - <<'PYTHON'
+          import hashlib
+          import json
+          import zipfile
+          from pathlib import Path
+
+          repo = Path("public/fdroid/repo")
+          with zipfile.ZipFile(repo / "entry.jar") as archive:
+              entry = json.loads(archive.read("entry.json"))
+          index = (repo / "index-v2.json").read_bytes()
+          if hashlib.sha256(index).hexdigest() != entry["index"]["sha256"]:
+              raise SystemExit("The v2 index does not match the signed entry")
+          package = json.loads(index)["packages"]["io.github.dujiaxin.slideshowwallpaper"]
+          if not package["versions"]:
+              raise SystemExit("The index contains no APKs for the fork")
+          for version in package["versions"].values():
+              apk = version["file"]
+              name = apk["name"].removeprefix("/")
+              if Path(name).name != name or not name.endswith(".apk"):
+                  raise SystemExit(f"Unexpected APK path: {name}")
+              if hashlib.sha256((repo / name).read_bytes()).hexdigest() != apk["sha256"]:
+                  raise SystemExit(f"APK hash mismatch: {name}")
+          PYTHON
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: public
+
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    needs: package
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment

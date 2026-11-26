@@ -30,7 +30,6 @@ import java.util.ArrayList;
 import java.util.LinkedList;
 import java.util.List;
 
-import io.github.doubi88.slideshowwallpaper.R;
 
 public class AsyncTaskLoadImages extends AsyncTask<Uri, BigDecimal, List<ImageInfo>> {
 
@@ -92,17 +91,14 @@ public class AsyncTaskLoadImages extends AsyncTask<Uri, BigDecimal, List<ImageIn
     }
 
     private ImageInfo loadBitmap(Uri uri) {
-        ImageInfo info = null;
-
         try {
-            info = ImageLoader.loadImage(uri, context, desiredWidth, desiredHeight, true);
-        } catch (IOException e) {
-            Log.e(AsyncTaskLoadImages.class.getSimpleName(), "Error opening file", e);
-            info = new ImageInfo(uri, context.getResources().getString(R.string.error_reading_file) + ": " + e.getClass().getSimpleName() + " " + e.getMessage(), 0, null);
+            return ImageLoader.loadThumbnail(uri, context, desiredWidth, desiredHeight);
+        } catch (IOException | RuntimeException e) {
+            if (!isCancelled()) {
+                Log.w(AsyncTaskLoadImages.class.getSimpleName(), "Unable to load a thumbnail");
+            }
+            return new ImageInfo(uri, null);
         }
-
-
-        return info;
     }
 
     @Override

@@ -20,7 +20,7 @@
  */
 -->
 <resources>
-    <string name="app_name">Slideshow Wallpaper</string>
+    <string name="app_name">Slideshow Wallpaper 12R</string>
     <string name="preference_edit_image_list">Billeder</string>
     <string name="preference_ordering">Sortering</string>
     <string name="error_reading_file">Fejl ved indlæsning af filen</string>

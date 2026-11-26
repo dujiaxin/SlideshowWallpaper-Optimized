@@ -19,31 +19,25 @@
 package io.github.doubi88.slideshowwallpaper.preferences.imageList;
 
 import android.net.Uri;
-import android.os.AsyncTask;
 import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 
-import java.math.BigDecimal;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.List;
 
 import io.github.doubi88.slideshowwallpaper.R;
 import io.github.doubi88.slideshowwallpaper.listeners.OnSelectListener;
-import io.github.doubi88.slideshowwallpaper.utilities.AsyncTaskLoadImages;
 import io.github.doubi88.slideshowwallpaper.utilities.ImageInfo;
-import io.github.doubi88.slideshowwallpaper.utilities.ProgressListener;
 
 public class ImageListAdapter extends RecyclerView.Adapter<ImageInfoViewHolder> {
 
     private List<Uri> uris;
     private List<OnSelectListener> listeners;
-    private HashMap<Uri, AsyncTaskLoadImages> loading;
     private HashSet<ImageInfo> selectedImages;
 
 
@@ -51,7 +45,6 @@ public class ImageListAdapter extends RecyclerView.Adapter<ImageInfoViewHolder> 
         this.selectedImages = new HashSet<>();
         this.uris = new ArrayList<>(uris);
         listeners = new LinkedList<>();
-        loading = new HashMap<>();
     }
 
     @NonNull
@@ -90,42 +83,15 @@ public class ImageListAdapter extends RecyclerView.Adapter<ImageInfoViewHolder> 
 
     @Override
     public void onBindViewHolder(@NonNull ImageInfoViewHolder holder, int position) {
-        final Uri uri = uris.get(position);
-        AsyncTaskLoadImages asyncTask = loading.get(uri);
-        if (asyncTask == null) {
-            asyncTask = new AsyncTaskLoadImages(holder.itemView.getContext(), holder.itemView.getWidth(), holder.itemView.getResources().getDimensionPixelSize(R.dimen.image_preview_height));
-            loading.put(uri, asyncTask);
-
-            asyncTask.addProgressListener(new ProgressListener<Uri, BigDecimal, List<ImageInfo>>() {
-                @Override
-                public void onProgressChanged(AsyncTask<Uri, BigDecimal, List<ImageInfo>> task, BigDecimal current, BigDecimal max) {
-
-                }
-
-                @Override
-                public void onTaskFinished(AsyncTask<Uri, BigDecimal, List<ImageInfo>> task, List<ImageInfo> imageInfos) {
-                    loading.remove(uri);
-                }
-
-                @Override
-                public void onTaskCancelled(AsyncTask<Uri, BigDecimal, List<ImageInfo>> task, List<ImageInfo> imageInfos) {
-                    loading.remove(uri);
-                }
-            });
-            asyncTask.execute(uri);
-        }
-        asyncTask.addProgressListener(holder);
-        holder.setUri(uri);
+        Uri uri = uris.get(position);
+        boolean selected = selectedImages.contains(new ImageInfo(uri, null));
+        holder.bind(uri, selected);
     }
 
     @Override
-    public void onViewDetachedFromWindow(@NonNull ImageInfoViewHolder holder) {
-        super.onViewDetachedFromWindow(holder);
-        AsyncTaskLoadImages task = loading.get(holder.getUri());
-        if (task != null) {
-            task.cancel(false);
-            loading.remove(holder.getUri());
-        }
+    public void onViewRecycled(@NonNull ImageInfoViewHolder holder) {
+        holder.clear();
+        super.onViewRecycled(holder);
     }
 
     @Override

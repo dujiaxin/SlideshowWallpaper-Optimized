@@ -24,6 +24,7 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -33,103 +34,62 @@ import android.view.SurfaceHolder;
 
 import androidx.annotation.RequiresApi;
 
+import java.io.IOException;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+
 import io.github.doubi88.slideshowwallpaper.preferences.SharedPreferencesManager;
-import io.github.doubi88.slideshowwallpaper.utilities.CurrentImageHandler;
-import io.github.doubi88.slideshowwallpaper.utilities.ImageInfo;
+import io.github.doubi88.slideshowwallpaper.preferences.SharedPreferencesManager.TooWideImagesRule;
+import io.github.doubi88.slideshowwallpaper.utilities.CompatibilityHelpers;
 import io.github.doubi88.slideshowwallpaper.utilities.ImageLoader;
 
-
 public class SlideshowWallpaperService extends WallpaperService {
+    private static final String TAG = "SlideshowWallpaper";
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final ExecutorService decoder = Executors.newSingleThreadExecutor();
 
     @Override
     public Engine onCreateEngine() {
         return new SlideshowWallpaperEngine();
     }
 
+    @Override
+    public void onDestroy() {
+        decoder.shutdownNow();
+        super.onDestroy();
+    }
 
-    public class SlideshowWallpaperEngine extends Engine {
-
-        private Handler handler;
-
-        private CurrentImageHandler currentImageHandler;
-
+    private class SlideshowWallpaperEngine extends Engine {
+        // Engine callbacks, bitmap ownership, and scheduling all run on the main looper.
+        private final SharedPreferences prefs = getSharedPreferences(
+                getPackageName() + "_preferences", MODE_PRIVATE);
+        private final SharedPreferencesManager manager = new SharedPreferencesManager(prefs);
+        private final SharedPreferences.OnSharedPreferenceChangeListener preferenceListener =
+                (preferences, key) -> {
+                    if (!"last_index".equals(key)) {
+                        invalidateFrame();
+                    }
+                };
+        private final Runnable advance = () -> requestFrame(true);
+        private final Paint imagePaint = new Paint();
+        private AtomicBoolean pending;
+        private Bitmap frame;
+        private Uri shownUri;
+        private WallpaperColors colors;
+        private boolean visible;
+        private boolean surfaceReady;
+        private boolean destroyed;
+        private boolean reload = true;
         private int width;
         private int height;
-
-        private Runnable drawRunner;
-        private Paint clearPaint;
-        private Paint imagePaint;
-        private Paint textPaint;
-        private int textSize;
-
-        private ImageInfo lastRenderedImage;
-
-        private boolean isScrolling = false;
-        private float xOffset = 0f;
-        private float xOffsetStep = 0f;
-
-        private SharedPreferencesManager manager;
-
-        public SlideshowWallpaperEngine() {
-            SharedPreferences prefs = getSharedPreferences();
-            manager = new SharedPreferencesManager(prefs);
-
-            handler = new Handler(Looper.getMainLooper());
-            drawRunner = new DrawRunner();
-
-            clearPaint = new Paint();
-            clearPaint.setColor(Color.BLACK);
-            clearPaint.setStyle(Paint.Style.FILL);
-
-            imagePaint = new Paint();
-            if (manager.getAntiAlias()) {
-                imagePaint.setAntiAlias(true);
-            }
-
-            textPaint = new Paint();
-            textPaint.setAntiAlias(true);
-            textPaint.setColor(Color.WHITE);
-            textPaint.setStyle(Paint.Style.FILL);
-
-            float scale = getResources().getDisplayMetrics().density;
-            textSize = (int) (10f * scale + 0.5f);
-            textPaint.setTextSize(textSize);
-            handler.post(drawRunner);
-        }
+        private float xOffset;
 
         @Override
-        public void onOffsetsChanged(float xOffset, float yOffset, float xOffsetStep, float yOffsetStep, int xPixelOffset, int yPixelOffset) {
-            super.onOffsetsChanged(xOffset, yOffset, xOffsetStep, yOffsetStep, xPixelOffset, yPixelOffset);
-
-            this.xOffset = xOffset;
-            this.xOffsetStep = xOffsetStep;
-            // When the xOffset is not a whole number, the wallpaper is scrolling
-            isScrolling = (Math.floor(xOffset) != xOffset);
-
-            SharedPreferencesManager.TooWideImagesRule rule = manager.getTooWideImagesRule(getResources());
-            // We only need to retrigger a redraw on scroll if we have one of the scrolling options enabled
-            if (rule == SharedPreferencesManager.TooWideImagesRule.SCROLL_FORWARD || rule == SharedPreferencesManager.TooWideImagesRule.SCROLL_BACKWARD) {
-                handler.removeCallbacks(drawRunner);
-                handler.post(drawRunner);
-            }
-        }
-
-        private float calculateDeltaX(Bitmap image, float xOffset, float xOffsetStep) {
-            int width = image.getWidth();
-
-            float result = 0;
-            SharedPreferencesManager.TooWideImagesRule rule = manager.getTooWideImagesRule(getResources());
-            float scale = ImageLoader.calculateScaleFactorToFit(image, this.width, this.height, rule == SharedPreferencesManager.TooWideImagesRule.SCALE_DOWN);
-            width = Math.round(width * scale);
-            if (width > this.width) {
-                if (rule == SharedPreferencesManager.TooWideImagesRule.SCALE_UP) {
-                    xOffset = 0.5f;
-                } else if (rule == SharedPreferencesManager.TooWideImagesRule.SCROLL_BACKWARD) {
-                    xOffset = 1 - xOffset;
-                }
-                result = -xOffset * (width - this.width);
-            }
-            return result;
+        public void onCreate(SurfaceHolder holder) {
+            super.onCreate(holder);
+            prefs.registerOnSharedPreferenceChangeListener(preferenceListener);
         }
 
         @Override
@@ -137,122 +97,218 @@ public class SlideshowWallpaperService extends WallpaperService {
             super.onSurfaceChanged(holder, format, width, height);
             this.width = width;
             this.height = height;
-            if (currentImageHandler == null) {
-                currentImageHandler = new CurrentImageHandler(manager, width, height);
-                currentImageHandler.addNextImageListener((i) -> {
-                    handler.removeCallbacks(drawRunner);
-                    handler.post(drawRunner);
-                });
-
-                // First load the current image directly, then start the timer
-                currentImageHandler.updateAfter(getApplicationContext(), 0);
-                currentImageHandler.startTimer(getApplicationContext());
-            } else {
-                currentImageHandler.setDimensions(width, height, getApplicationContext());
-            }
-            handler.post(drawRunner);
+            surfaceReady = width > 0 && height > 0;
+            invalidateFrame();
         }
 
         @Override
         public void onSurfaceDestroyed(SurfaceHolder holder) {
+            surfaceReady = false;
+            suspend();
+            reload = true;
+            frame = null;
+            colors = null;
             super.onSurfaceDestroyed(holder);
-            currentImageHandler.stop();
-            handler.removeCallbacks(drawRunner);
         }
 
         @Override
         public void onVisibilityChanged(boolean visible) {
             super.onVisibilityChanged(visible);
-            if (visible) {
-                handler.post(drawRunner);
-                if (currentImageHandler != null && !currentImageHandler.isStarted()) {
-
-                    // First load the current image directly, then start the timer
-                    currentImageHandler.updateAfter(getApplicationContext(), 0);
-                    currentImageHandler.startTimer(getApplicationContext());
+            this.visible = visible;
+            if (active()) {
+                draw();
+                if (reload || frame == null) {
+                    requestFrame(false);
+                } else if (manager.getImageUrisCount() > 1) {
+                    schedule();
                 }
             } else {
-                handler.removeCallbacks(drawRunner);
+                suspend();
             }
         }
 
-        @RequiresApi(Build.VERSION_CODES.O_MR1)
         @Override
-        public WallpaperColors onComputeColors () {
-            WallpaperColors result = null;
-            if (currentImageHandler != null && currentImageHandler.getCurrentImage() != null) {
-                Bitmap img = currentImageHandler.getCurrentImage().getImage();
-                if (img != null) {
-                    result = WallpaperColors.fromBitmap(img);
-                }
-            }
-            if (result == null) {
-                result = super.onComputeColors();
-            }
-            return result;
+        public void onDestroy() {
+            destroyed = true;
+            suspend();
+            prefs.unregisterOnSharedPreferenceChangeListener(preferenceListener);
+            frame = null;
+            colors = null;
+            super.onDestroy();
         }
 
-        private SharedPreferences getSharedPreferences() {
-            return SlideshowWallpaperService.this.getSharedPreferences(getPackageName() + "_preferences", MODE_PRIVATE);
+        private boolean active() {
+            return visible && surfaceReady && !destroyed;
         }
 
-        private class DrawRunner implements Runnable {
-            @Override
-            public void run() {
-                SurfaceHolder holder = getSurfaceHolder();
-                Canvas canvas = null;
+        private void suspend() {
+            main.removeCallbacks(advance);
+            if (pending != null) {
+                pending.set(true);
+            }
+        }
+
+        private void invalidateFrame() {
+            suspend();
+            reload = true;
+            requestFrame(false);
+        }
+
+        private void schedule() {
+            main.removeCallbacks(advance);
+            if (active()) {
+                int seconds;
                 try {
-                    canvas = holder.lockCanvas();
-                    if (canvas != null) {
-                        canvas.drawRect(0, 0, width, height, clearPaint);
-
-                        ImageInfo image = currentImageHandler.getCurrentImage();
-                        Bitmap bitmap = null;
-                        if (image != null) {
-                            bitmap = image.getImage();
-                        }
-                        if (bitmap != null) {
-                            SharedPreferencesManager.TooWideImagesRule rule = manager.getTooWideImagesRule(getResources());
-                            float deltaX = calculateDeltaX(bitmap, xOffset, xOffsetStep);
-                            boolean antiAlias = manager.getAntiAlias();
-                            boolean antiAliasScrolling = manager.getAntiAliasWhileScrolling();
-                            imagePaint.setAntiAlias(antiAlias && (!isScrolling || antiAliasScrolling));
-                            if (rule == SharedPreferencesManager.TooWideImagesRule.SCALE_DOWN) {
-                                canvas.drawBitmap(bitmap, ImageLoader.calculateMatrixScaleToFit(bitmap, width, height, true), imagePaint);
-                            } else if (rule == SharedPreferencesManager.TooWideImagesRule.SCALE_UP || rule == SharedPreferencesManager.TooWideImagesRule.SCROLL_FORWARD || rule == SharedPreferencesManager.TooWideImagesRule.SCROLL_BACKWARD) {
-                                canvas.save();
-                                canvas.translate(deltaX, 0);
-                                canvas.drawBitmap(bitmap, ImageLoader.calculateMatrixScaleToFit(bitmap, width, height, false), imagePaint);
-                                canvas.restore();
-                            }
-
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 && (image != null && (lastRenderedImage == null || !image.getUri().equals(lastRenderedImage.getUri())))) {
-                                // Only notify, if the image changes.
-                                SlideshowWallpaperEngine.this.notifyColorsChanged();
-                                lastRenderedImage = image;
-                            }
-                            /*
-                            if (BuildConfig.DEBUG) {
-                                int listLength = manager.getImageUrisCount();
-                                String drawText = (currentIndex + 1) + "/" + listLength;
-                                canvas.drawText(drawText, 0, drawText.length(), textSize + 10, textSize + 10, textPaint);
-                            }
-                            */
-                        }
-                    }
-                } catch (Exception e) {
-                    Log.e(getClass().getName(), "Error when drawing", e);
-                } finally {
-                    if (canvas != null) {
-                        try {
-                            holder.unlockCanvasAndPost(canvas);
-                        } catch (IllegalArgumentException e) {
-                            Log.e(SlideshowWallpaperService.class.getSimpleName(), "Error unlocking canvas", e);
-                        }
-                    }
+                    seconds = CompatibilityHelpers.getNextAvailableSecondsEntry(
+                            manager.getSecondsBetweenImages(),
+                            getResources().getStringArray(R.array.seconds_values));
+                } catch (NumberFormatException e) {
+                    seconds = 15;
                 }
+                main.postDelayed(advance, SlideshowTiming.delayMillis(seconds));
             }
         }
 
+        private void requestFrame(boolean next) {
+            if (!active() || pending != null) {
+                return;
+            }
+            main.removeCallbacks(advance);
+            List<Uri> images = manager.getImageUris(manager.getCurrentOrdering(getResources()));
+            if (images.isEmpty()) {
+                reload = false;
+                setFrame(null, null, null);
+                return;
+            }
+            int index = shownUri == null ? -1 : images.indexOf(shownUri);
+            int start = SlideshowTiming.startIndex(index, manager.getCurrentIndex(),
+                    images.size(), next);
+            int targetWidth = width;
+            int targetHeight = height;
+            boolean fitInside = manager.getTooWideImagesRule(getResources()) == TooWideImagesRule.SCALE_DOWN;
+            AtomicBoolean cancelled = new AtomicBoolean();
+            pending = cancelled;
+            // The worker uses only the captured request. Each engine has at most one queued decode.
+            decoder.execute(() -> {
+                Bitmap bitmap = null;
+                WallpaperColors palette = null;
+                int selected = start;
+                for (int attempts = 0; attempts < images.size() && !cancelled.get(); attempts++) {
+                    selected = (int) ((start + (long) attempts) % images.size());
+                    try {
+                        bitmap = ImageLoader.decode(images.get(selected), SlideshowWallpaperService.this,
+                                targetWidth, targetHeight, fitInside, cancelled);
+                        break;
+                    } catch (IOException | RuntimeException e) {
+                        if (!cancelled.get()) {
+                            Log.w(TAG, "Skipping an unreadable wallpaper image");
+                        }
+                    }
+                }
+                if (bitmap != null && !cancelled.get() && Build.VERSION.SDK_INT >= 27) {
+                    try {
+                        palette = WallpaperColors.fromBitmap(bitmap);
+                    } catch (RuntimeException e) {
+                        Log.w(TAG, "Unable to compute wallpaper colors", e);
+                    }
+                }
+                Bitmap result = bitmap;
+                WallpaperColors resultColors = palette;
+                int resultIndex = selected;
+                main.post(() -> {
+                    pending = null;
+                    if (cancelled.get() || !active()) {
+                        if (result != null) {
+                            result.recycle();
+                        }
+                        if (active() && (reload || frame == null)) {
+                            requestFrame(false);
+                        } else if (active() && manager.getImageUrisCount() > 1) {
+                            schedule();
+                        }
+                        return;
+                    }
+                    reload = false;
+                    if (result != null) {
+                        if (!isPreview()) {
+                            manager.setCurrentIndex(resultIndex);
+                        }
+                        setFrame(images.get(resultIndex), result, resultColors);
+                    } else if (!images.contains(shownUri)) {
+                        setFrame(null, null, null);
+                    }
+                    // Avoid reopening a valid single image every interval.
+                    if (images.size() > 1 || result == null) {
+                        schedule();
+                    }
+                });
+            });
+        }
+
+        private void setFrame(Uri uri, Bitmap bitmap, WallpaperColors palette) {
+            Uri previous = shownUri;
+            shownUri = uri;
+            frame = bitmap;
+            colors = palette;
+            draw();
+            if (Build.VERSION.SDK_INT >= 27 && !java.util.Objects.equals(previous, uri)) {
+                notifyColorsChanged();
+            }
+        }
+
+        @RequiresApi(27)
+        @Override
+        public WallpaperColors onComputeColors() {
+            return colors;
+        }
+
+        @Override
+        public void onOffsetsChanged(float xOffset, float yOffset, float xOffsetStep,
+                                     float yOffsetStep, int xPixelOffset, int yPixelOffset) {
+            this.xOffset = xOffset;
+            TooWideImagesRule rule = manager.getTooWideImagesRule(getResources());
+            if (frame != null && (rule == TooWideImagesRule.SCROLL_FORWARD
+                    || rule == TooWideImagesRule.SCROLL_BACKWARD)) {
+                draw();
+            }
+        }
+
+        private void draw() {
+            if (!active()) {
+                return;
+            }
+            SurfaceHolder holder = getSurfaceHolder();
+            try {
+                Canvas canvas = holder.lockCanvas();
+                if (canvas == null) {
+                    return;
+                }
+                try {
+                    canvas.drawColor(Color.BLACK);
+                    if (frame == null) {
+                        return;
+                    }
+                    TooWideImagesRule rule = manager.getTooWideImagesRule(getResources());
+                    boolean fit = rule == TooWideImagesRule.SCALE_DOWN;
+                    float offset = rule == TooWideImagesRule.SCALE_UP ? .5f : xOffset;
+                    if (rule == TooWideImagesRule.SCROLL_BACKWARD) {
+                        offset = 1f - xOffset;
+                    }
+                    offset = Math.max(0f, Math.min(1f, offset));
+                    float scale = ImageLoader.calculateScaleFactorToFit(frame, width, height, fit);
+                    boolean filter = manager.getAntiAlias()
+                            && (xOffset == 0f || xOffset == 1f || manager.getAntiAliasWhileScrolling());
+                    imagePaint.setFilterBitmap(filter);
+                    imagePaint.setAntiAlias(filter);
+                    canvas.translate(-offset * Math.max(0f, frame.getWidth() * scale - width), 0f);
+                    canvas.drawBitmap(frame, ImageLoader.calculateMatrixScaleToFit(
+                            frame, width, height, fit), imagePaint);
+                } finally {
+                    holder.unlockCanvasAndPost(canvas);
+                }
+            } catch (RuntimeException e) {
+                Log.w(TAG, "Wallpaper surface became unavailable", e);
+            }
+        }
     }
 }

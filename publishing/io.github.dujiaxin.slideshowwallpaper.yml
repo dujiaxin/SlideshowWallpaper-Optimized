@@ -1,0 +1,11 @@
+Categories:
+  - Theming
+License: GPL-3.0-or-later
+AuthorName: Doubi88 and contributors
+AutoName: Slideshow Wallpaper 12R
+Summary: Rotate personal images as a live wallpaper
+Description: |
+  An offline Android live wallpaper with selection or shuffled image order,
+  configurable intervals, and fit, crop, or scrolling display modes.
+  This fork pauses slideshow work when hidden and samples images to the
+  wallpaper surface within a fixed memory budget.
