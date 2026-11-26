@@ -166,14 +166,20 @@ public class SharedPreferencesManager {
         }
     }
 
-    public boolean addUri(Uri uri) {
+    public List<Uri> addUris(List<Uri> uris) {
         List<Uri> list = getImageUris(Ordering.SELECTION);
-        boolean result = false;
-        if (!list.contains(uri)) {
-            result = list.add(uri);
+        java.util.Set<Uri> known = new java.util.HashSet<>(list);
+        List<Uri> added = new ArrayList<>();
+        for (Uri uri : uris) {
+            if (known.add(uri)) {
+                added.add(uri);
+            }
+        }
+        if (!added.isEmpty()) {
+            list.addAll(added);
             saveUriLists(list);
         }
-        return result;
+        return added;
     }
 
     private void saveUriLists(List<Uri> uris) {
@@ -199,6 +205,10 @@ public class SharedPreferencesManager {
         SharedPreferences.Editor editor = preferences.edit();
         editor.putInt(PREFERENCE_KEY_LAST_INDEX, index);
         editor.apply();
+    }
+
+    public boolean changesOnWake() {
+        return preferences.getBoolean("change_on_wake", true);
     }
 
     public int getSecondsBetweenImages() throws NumberFormatException {

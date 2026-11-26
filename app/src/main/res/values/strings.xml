@@ -24,6 +24,12 @@
     <string name="preference_ordering">Ordering</string>
     <string name="error_reading_file">Error reading file</string>
     <string name="delete_button_description">Remove</string>
+    <string name="photo_collection">Photos</string>
+    <string name="pick_photos">Add photos</string>
+    <string name="photo_picker_unavailable">A photo picker is unavailable on this device.</string>
+    <string name="photo_access_failed">Some photos could not be saved for later access.</string>
+    <string name="preference_wake">Change on screen wake</string>
+    <string name="preference_wake_summary">Show the next photo when the screen wakes and the wallpaper becomes visible.</string>
     <string name="preference_seconds">Time between images</string>
     <plurals name="images_selected">
         <item quantity="one">%d image selected (max. %d)</item>

@@ -26,9 +26,7 @@ final class SlideshowTiming {
     }
 
     static int startIndex(int shownIndex, int savedIndex, int count, boolean advance) {
-        if (shownIndex < 0) {
-            return Math.max(0, savedIndex) % count;
-        }
-        return advance ? (shownIndex + 1) % count : shownIndex;
+        int current = shownIndex < 0 ? Math.max(0, savedIndex) % count : shownIndex;
+        return advance ? (current + 1) % count : current;
     }
 }

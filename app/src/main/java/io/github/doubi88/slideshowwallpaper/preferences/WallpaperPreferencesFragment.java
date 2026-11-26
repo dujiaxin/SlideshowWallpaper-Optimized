@@ -36,13 +36,25 @@ import androidx.preference.PreferenceFragmentCompat;
 import io.github.doubi88.slideshowwallpaper.R;
 import io.github.doubi88.slideshowwallpaper.SlideshowWallpaperService;
 import io.github.doubi88.slideshowwallpaper.utilities.CompatibilityHelpers;
+import io.github.doubi88.slideshowwallpaper.infoScreen.InfoScreenActivity;
+import io.github.doubi88.slideshowwallpaper.preferences.imageList.ImageListActivity;
 
 public class WallpaperPreferencesFragment extends PreferenceFragmentCompat {
     public static int DEFAULT_SECONDS = 60;
+    private final SharedPreferences.OnSharedPreferenceChangeListener summaryListener =
+            (preferences, key) -> {
+                if (key != null) {
+                    updateSummary(preferences, key);
+                }
+            };
 
     @Override
     public void onCreatePreferences(Bundle savedInstanceState, String rootKey) {
         addPreferencesFromResource(R.xml.wallpaper_preferences);
+        findPreference(getString(R.string.preference_add_images_key)).setIntent(
+                new Intent(requireContext(), ImageListActivity.class));
+        findPreference(getString(R.string.preference_info_key)).setIntent(
+                new Intent(requireContext(), InfoScreenActivity.class));
     }
 
     @Override
@@ -74,7 +86,7 @@ public class WallpaperPreferencesFragment extends PreferenceFragmentCompat {
                 return false;
             }
         });
-        getPreferenceManager().getSharedPreferences().registerOnSharedPreferenceChangeListener(this::updateSummary);
+        getPreferenceManager().getSharedPreferences().registerOnSharedPreferenceChangeListener(summaryListener);
     }
 
     private void updateSummaries(Resources resources) {
@@ -129,13 +141,13 @@ public class WallpaperPreferencesFragment extends PreferenceFragmentCompat {
                 String[] orderingValues = res.getStringArray(R.array.ordering_values);
                 String currentValue = sharedPreferences.getString(key, SharedPreferencesManager.Ordering.SELECTION.getValue(res));
                 int index = getIndex(orderingValues, currentValue);
-                findPreference(key).setSummary(orderings[index]);
+                findPreference(key).setSummary(orderings[Math.max(0, index)]);
             } else if (key.equals(res.getString(R.string.preference_too_wide_images_rule_key))) {
                 String[] displayRules = res.getStringArray(R.array.too_wide_images_rules);
                 String[] displayRuleValues = res.getStringArray(R.array.too_wide_images_rule_values);
                 String currentValue = sharedPreferences.getString(key, SharedPreferencesManager.TooWideImagesRule.SCALE_DOWN.getValue(res));
                 int index = getIndex(displayRuleValues, currentValue);
-                findPreference(key).setSummary(displayRules[index]);
+                findPreference(key).setSummary(displayRules[Math.max(0, index)]);
             }
         }
 
@@ -143,7 +155,7 @@ public class WallpaperPreferencesFragment extends PreferenceFragmentCompat {
 
     @Override
     public void onPause() {
-        getPreferenceManager().getSharedPreferences().unregisterOnSharedPreferenceChangeListener(this::updateSummary);
+        getPreferenceManager().getSharedPreferences().unregisterOnSharedPreferenceChangeListener(summaryListener);
         super.onPause();
     }
 }

@@ -19,6 +19,10 @@
 package io.github.doubi88.slideshowwallpaper;
 
 import android.app.WallpaperColors;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
@@ -28,14 +32,18 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.service.wallpaper.WallpaperService;
 import android.util.Log;
 import android.view.SurfaceHolder;
 
 import androidx.annotation.RequiresApi;
+import androidx.core.content.ContextCompat;
 
 import java.io.IOException;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -50,6 +58,37 @@ public class SlideshowWallpaperService extends WallpaperService {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService decoder = Executors.newSingleThreadExecutor();
 
+    private final Set<SlideshowWallpaperEngine> engines = new HashSet<>();
+    private boolean screenOn;
+    private long wakeGeneration;
+    private long appliedWakeGeneration;
+    private final BroadcastReceiver screenReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            boolean awake = Intent.ACTION_SCREEN_ON.equals(intent.getAction());
+            if (awake == screenOn) {
+                return;
+            }
+            screenOn = awake;
+            if (awake) {
+                wakeGeneration++;
+            }
+            for (SlideshowWallpaperEngine engine : engines) {
+                engine.updatePlayback();
+            }
+        }
+    };
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        screenOn = ((PowerManager) getSystemService(POWER_SERVICE)).isInteractive();
+        IntentFilter screenEvents = new IntentFilter(Intent.ACTION_SCREEN_ON);
+        screenEvents.addAction(Intent.ACTION_SCREEN_OFF);
+        ContextCompat.registerReceiver(this, screenReceiver, screenEvents,
+                ContextCompat.RECEIVER_NOT_EXPORTED);
+    }
+
     @Override
     public Engine onCreateEngine() {
         return new SlideshowWallpaperEngine();
@@ -57,6 +96,7 @@ public class SlideshowWallpaperService extends WallpaperService {
 
     @Override
     public void onDestroy() {
+        unregisterReceiver(screenReceiver);
         decoder.shutdownNow();
         super.onDestroy();
     }
@@ -68,6 +108,9 @@ public class SlideshowWallpaperService extends WallpaperService {
         private final SharedPreferencesManager manager = new SharedPreferencesManager(prefs);
         private final SharedPreferences.OnSharedPreferenceChangeListener preferenceListener =
                 (preferences, key) -> {
+                    if ("change_on_wake".equals(key)) {
+                        renderedWakeGeneration = wakeGeneration;
+                    }
                     if (!"last_index".equals(key)) {
                         invalidateFrame();
                     }
@@ -82,6 +125,7 @@ public class SlideshowWallpaperService extends WallpaperService {
         private boolean surfaceReady;
         private boolean destroyed;
         private boolean reload = true;
+        private long renderedWakeGeneration;
         private int width;
         private int height;
         private float xOffset;
@@ -90,6 +134,7 @@ public class SlideshowWallpaperService extends WallpaperService {
         public void onCreate(SurfaceHolder holder) {
             super.onCreate(holder);
             prefs.registerOnSharedPreferenceChangeListener(preferenceListener);
+            engines.add(this);
         }
 
         @Override
@@ -115,21 +160,30 @@ public class SlideshowWallpaperService extends WallpaperService {
         public void onVisibilityChanged(boolean visible) {
             super.onVisibilityChanged(visible);
             this.visible = visible;
-            if (active()) {
-                draw();
-                if (reload || frame == null) {
-                    requestFrame(false);
-                } else if (manager.getImageUrisCount() > 1) {
-                    schedule();
-                }
-            } else {
+            updatePlayback();
+        }
+
+        private void updatePlayback() {
+            if (!active()) {
                 suspend();
+                return;
             }
+            draw();
+            if (reload || frame == null || needsWakeFrame()) {
+                requestFrame(false);
+            } else if (manager.getImageUrisCount() > 1) {
+                schedule();
+            }
+        }
+
+        private boolean needsWakeFrame() {
+            return !isPreview() && manager.changesOnWake() && renderedWakeGeneration != wakeGeneration;
         }
 
         @Override
         public void onDestroy() {
             destroyed = true;
+            engines.remove(this);
             suspend();
             prefs.unregisterOnSharedPreferenceChangeListener(preferenceListener);
             frame = null;
@@ -138,7 +192,7 @@ public class SlideshowWallpaperService extends WallpaperService {
         }
 
         private boolean active() {
-            return visible && surfaceReady && !destroyed;
+            return visible && surfaceReady && screenOn && !destroyed;
         }
 
         private void suspend() {
@@ -156,7 +210,7 @@ public class SlideshowWallpaperService extends WallpaperService {
 
         private void schedule() {
             main.removeCallbacks(advance);
-            if (active()) {
+            if (active() && !manager.changesOnWake()) {
                 int seconds;
                 try {
                     seconds = CompatibilityHelpers.getNextAvailableSecondsEntry(
@@ -175,14 +229,19 @@ public class SlideshowWallpaperService extends WallpaperService {
             }
             main.removeCallbacks(advance);
             List<Uri> images = manager.getImageUris(manager.getCurrentOrdering(getResources()));
+            long requestedWake = needsWakeFrame() ? wakeGeneration : 0;
             if (images.isEmpty()) {
+                renderedWakeGeneration = wakeGeneration;
                 reload = false;
                 setFrame(null, null, null);
                 return;
             }
             int index = shownUri == null ? -1 : images.indexOf(shownUri);
-            int start = SlideshowTiming.startIndex(index, manager.getCurrentIndex(),
-                    images.size(), next);
+            int savedIndex = manager.getCurrentIndex();
+            int start = requestedWake == 0
+                    ? SlideshowTiming.startIndex(index, savedIndex, images.size(), next)
+                    : SlideshowTiming.startIndex(-1, savedIndex, images.size(),
+                            requestedWake != appliedWakeGeneration);
             int targetWidth = width;
             int targetHeight = height;
             boolean fitInside = manager.getTooWideImagesRule(getResources()) == TooWideImagesRule.SCALE_DOWN;
@@ -221,14 +280,14 @@ public class SlideshowWallpaperService extends WallpaperService {
                         if (result != null) {
                             result.recycle();
                         }
-                        if (active() && (reload || frame == null)) {
-                            requestFrame(false);
-                        } else if (active() && manager.getImageUrisCount() > 1) {
-                            schedule();
-                        }
+                        updatePlayback();
                         return;
                     }
                     reload = false;
+                    if (requestedWake != 0) {
+                        renderedWakeGeneration = requestedWake;
+                        appliedWakeGeneration = requestedWake;
+                    }
                     if (result != null) {
                         if (!isPreview()) {
                             manager.setCurrentIndex(resultIndex);
@@ -237,8 +296,9 @@ public class SlideshowWallpaperService extends WallpaperService {
                     } else if (!images.contains(shownUri)) {
                         setFrame(null, null, null);
                     }
-                    // Avoid reopening a valid single image every interval.
-                    if (images.size() > 1 || result == null) {
+                    if (needsWakeFrame()) {
+                        requestFrame(false);
+                    } else if (images.size() > 1 || result == null) {
                         schedule();
                     }
                 });

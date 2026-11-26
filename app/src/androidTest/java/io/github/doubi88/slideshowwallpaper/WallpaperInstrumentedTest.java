@@ -4,6 +4,8 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.net.Uri;
 
+import androidx.preference.Preference;
+import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 
@@ -17,6 +19,9 @@ import java.io.InterruptedIOException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import io.github.doubi88.slideshowwallpaper.utilities.ImageLoader;
+import io.github.doubi88.slideshowwallpaper.preferences.WallpaperPreferencesActivity;
+import io.github.doubi88.slideshowwallpaper.preferences.WallpaperPreferencesFragment;
+import io.github.doubi88.slideshowwallpaper.preferences.imageList.ImageListActivity;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertThrows;
@@ -29,6 +34,22 @@ public class WallpaperInstrumentedTest {
     @Test
     public void hasSeparateInstallationIdentity() {
         assertEquals("io.github.dujiaxin.slideshowwallpaper", context.getPackageName());
+    }
+
+    @Test
+    public void photosPreferenceOpensTheForkActivity() {
+        try (ActivityScenario<WallpaperPreferencesActivity> scenario =
+                     ActivityScenario.launch(WallpaperPreferencesActivity.class)) {
+            scenario.onActivity(activity -> {
+                WallpaperPreferencesFragment fragment = (WallpaperPreferencesFragment)
+                        activity.getSupportFragmentManager().findFragmentById(R.id.content);
+                Preference photos = fragment.findPreference(activity.getString(
+                        R.string.preference_add_images_key));
+                assertEquals(context.getPackageName(), photos.getIntent().getComponent().getPackageName());
+                assertEquals(ImageListActivity.class.getName(),
+                        photos.getIntent().getComponent().getClassName());
+            });
+        }
     }
 
     @Test

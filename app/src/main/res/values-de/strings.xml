@@ -20,6 +20,12 @@
  */
 -->
 <resources>
+    <string name="photo_collection">Fotos</string>
+    <string name="pick_photos">Fotos hinzufügen</string>
+    <string name="photo_picker_unavailable">Auf diesem Gerät ist keine Fotoauswahl verfügbar.</string>
+    <string name="photo_access_failed">Einige Fotos konnten nicht für den späteren Zugriff gespeichert werden.</string>
+    <string name="preference_wake">Beim Einschalten des Bildschirms wechseln</string>
+    <string name="preference_wake_summary">Zeigt das nächste Foto, wenn der Bildschirm eingeschaltet wird und das Hintergrundbild sichtbar ist.</string>
     <string name="app_name">Slideshow Wallpaper 12R</string>
     <string name="preference_edit_image_list">Bilder</string>
     <string name="preference_ordering">Sortierung</string>

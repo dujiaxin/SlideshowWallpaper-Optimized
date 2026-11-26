@@ -16,6 +16,7 @@ public class SlideshowTimingTest {
     public void restoresAndAdvancesWithinTheCurrentList() {
         assertEquals(0, SlideshowTiming.startIndex(-1, -3, 4, false));
         assertEquals(1, SlideshowTiming.startIndex(-1, 9, 4, false));
+        assertEquals(2, SlideshowTiming.startIndex(-1, 9, 4, true));
         assertEquals(2, SlideshowTiming.startIndex(2, 0, 4, false));
         assertEquals(3, SlideshowTiming.startIndex(2, 0, 4, true));
         assertEquals(0, SlideshowTiming.startIndex(3, 0, 4, true));

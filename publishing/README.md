@@ -20,12 +20,12 @@ GitHub Pages serves the signed files under `/fdroid/repo/`. GitHub Actions build
 
    Edit the existing fields in the generated private `config.yml`. Set `repo_name` to `Slideshow Wallpaper 12R` and `repo_url` to the actual Pages URL ending in `/fdroid/repo`. An example is `https://OWNER.github.io/SlideshowWallpaper/fdroid/repo`. Use the actual Pages base URL if the fork has a different name or uses a custom domain.
 
-4. From the source checkout, sign the aligned APK and generate the signed F-Droid index. The example uses version code 15. Use a new version code for each update and reuse both keys.
+4. From the source checkout, sign the aligned APK and generate the signed F-Droid index. The example uses version code 16. Use a new version code for each update and reuse both keys.
 
    ```sh
    BUILD_TOOLS="$ANDROID_HOME/build-tools/34.0.0"
    PACKAGE=io.github.dujiaxin.slideshowwallpaper
-   VERSION_CODE=15
+   VERSION_CODE=16
    APK="$PRIVATE_DIR/fdroid/repo/${PACKAGE}_${VERSION_CODE}.apk"
 
    mkdir -p "$PRIVATE_DIR/fdroid/repo" "$PRIVATE_DIR/fdroid/metadata"

@@ -4,6 +4,10 @@
 
 This Java fork targets the OnePlus 12R running OxygenOS 16.0.5 and retains the upstream Android 5.0 minimum. It uses the actual wallpaper surface size and retains document-picker access to selected images. The package ID is `io.github.dujiaxin.slideshowwallpaper`, allowing it to coexist with the upstream app.
 
+Tap **Photos** to open the Android photo picker when your collection is empty. Select several photos and confirm them together. To add more, open **Photos** and tap **Add photos**.
+
+**Change on screen wake** is enabled by default. A screen-off/screen-on cycle advances the collection when the live wallpaper is next visible. Turn the switch off to use the previous timed interval. Lock-screen display depends on where your phone applies the live wallpaper.
+
 Run `./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease` with JDK 17 and Android SDK 35. The debug APK is installable and the release APK is unsigned. See [publishing and installation](publishing/README.md) for personal F-Droid and GitHub Pages setup, signing, and checks to run on the phone. The original README follows.
 
 <a name="readme-top"></a>

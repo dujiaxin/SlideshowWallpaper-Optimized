@@ -20,6 +20,12 @@
  */
 -->
 <resources>
+    <string name="photo_collection">Billeder</string>
+    <string name="pick_photos">Tilføj billeder</string>
+    <string name="photo_picker_unavailable">Der er ingen billedvælger på denne enhed.</string>
+    <string name="photo_access_failed">Nogle billeder kunne ikke gemmes til senere brug.</string>
+    <string name="preference_wake">Skift, når skærmen tændes</string>
+    <string name="preference_wake_summary">Viser det næste billede, når skærmen tændes og baggrunden er synlig.</string>
     <string name="app_name">Slideshow Wallpaper 12R</string>
     <string name="preference_edit_image_list">Billeder</string>
     <string name="preference_ordering">Sortering</string>
