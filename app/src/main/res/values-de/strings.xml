@@ -69,6 +69,7 @@
         <item>Mit den Homescreens in entgegengesetzter Richtung scrollen</item>
         <item>Passend</item>
         <item>Zoomen</item>
+        <item>Gesichter beim Zuschneiden berücksichtigen</item>
     </string-array>
     <string-array name="seconds">
         <item>10 Sek.</item>

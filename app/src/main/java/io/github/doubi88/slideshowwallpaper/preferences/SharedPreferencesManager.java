@@ -23,11 +23,16 @@ import android.content.res.Resources;
 import android.net.Uri;
 import androidx.annotation.NonNull;
 
+import org.json.JSONArray;
+import org.json.JSONException;
+
 import java.util.ArrayList;
+import java.util.Set;
 import java.util.Collections;
 import java.util.List;
 
 import io.github.doubi88.slideshowwallpaper.R;
+import io.github.doubi88.slideshowwallpaper.utilities.CompatibilityHelpers;
 
 public class SharedPreferencesManager {
 
@@ -94,7 +99,8 @@ public class SharedPreferencesManager {
         SCROLL_FORWARD(0),
         SCROLL_BACKWARD(1),
         SCALE_DOWN(2),
-        SCALE_UP(3);
+        SCALE_UP(3),
+        FACE_CROP(4);
 
         private int valueListIndex;
 
@@ -121,10 +127,30 @@ public class SharedPreferencesManager {
             return result;
         }
     }
-    private SharedPreferences preferences;
+    private final SharedPreferences preferences;
 
     public SharedPreferencesManager(@NonNull SharedPreferences preferences) {
         this.preferences = preferences;
+        synchronized (preferences) {
+            SharedPreferences.Editor migration = preferences.edit();
+            for (Ordering ordering : Ordering.values()) {
+                String key = ordering.getPreferenceKey();
+                String old = preferences.getString(key, null);
+                if (old != null && !old.startsWith("[")) {
+                    JSONArray array = new JSONArray();
+                    if (!old.isEmpty()) {
+                        for (String uri : old.split(";(?=(?:content|file):/)", -1)) {
+                            array.put(uri);
+                        }
+                    }
+                    migration.putString(key, array.toString());
+                }
+            }
+            if ("127800".equals(preferences.getString(PREFERENCE_KEY_SECONDS_BETWEEN, null))) {
+                migration.putString(PREFERENCE_KEY_SECONDS_BETWEEN, "172800");
+            }
+            migration.apply();
+        }
     }
 
     public Ordering getCurrentOrdering(Resources r) {
@@ -159,10 +185,18 @@ public class SharedPreferencesManager {
 
     private String[] getUriList(Ordering ordering) {
         String list = preferences.getString(ordering.getPreferenceKey(), null);
-        if (list == null || list.equals("")) {
+        if (list == null) {
             return new String[0];
-        } else {
-            return list.split(";");
+        }
+        try {
+            JSONArray array = new JSONArray(list);
+            String[] uris = new String[array.length()];
+            for (int i = 0; i < array.length(); i++) {
+                uris[i] = array.getString(i);
+            }
+            return uris;
+        } catch (JSONException e) {
+            throw new IllegalStateException("Unreadable saved playlist", e);
         }
     }
 
@@ -185,14 +219,18 @@ public class SharedPreferencesManager {
     private void saveUriLists(List<Uri> uris) {
         SharedPreferences.Editor editor = preferences.edit();
         for (Ordering ordering : Ordering.values()) {
-            editor.putString(ordering.getPreferenceKey(), android.text.TextUtils.join(";", ordering.sort(uris)));
+            JSONArray array = new JSONArray();
+            for (Uri uri : ordering.sort(uris)) {
+                array.put(uri.toString());
+            }
+            editor.putString(ordering.getPreferenceKey(), array.toString());
         }
         editor.apply();
     }
 
-    public void removeUri(Uri uri) {
+    public void removeUris(Set<Uri> removed) {
         List<Uri> uris = getImageUris(Ordering.SELECTION);
-        if (uris.remove(uri)) {
+        if (uris.removeAll(removed)) {
             saveUriLists(uris);
         }
     }
@@ -211,11 +249,17 @@ public class SharedPreferencesManager {
         return preferences.getBoolean("change_on_wake", true);
     }
 
-    public int getSecondsBetweenImages() throws NumberFormatException {
-        String secondsString = preferences.getString(PREFERENCE_KEY_SECONDS_BETWEEN, "15");
-        int result = Integer.parseInt(secondsString);
-
-        return result;
+    public int getSecondsBetweenImages(Resources resources) {
+        String fallback = resources.getString(R.string.default_interval_seconds);
+        String stored = preferences.getString(PREFERENCE_KEY_SECONDS_BETWEEN, fallback);
+        int seconds;
+        try {
+            seconds = Integer.parseInt(stored);
+        } catch (NumberFormatException e) {
+            seconds = Integer.parseInt(fallback);
+        }
+        return CompatibilityHelpers.getNextAvailableSecondsEntry(seconds,
+                resources.getStringArray(R.array.seconds_values));
     }
 
     public void setSecondsBetweenImages(int value) {

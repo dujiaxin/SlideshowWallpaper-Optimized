@@ -27,6 +27,7 @@ import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.net.Uri;
 import android.os.Build;
@@ -50,7 +51,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import io.github.doubi88.slideshowwallpaper.preferences.SharedPreferencesManager;
 import io.github.doubi88.slideshowwallpaper.preferences.SharedPreferencesManager.TooWideImagesRule;
-import io.github.doubi88.slideshowwallpaper.utilities.CompatibilityHelpers;
 import io.github.doubi88.slideshowwallpaper.utilities.ImageLoader;
 
 public class SlideshowWallpaperService extends WallpaperService {
@@ -119,6 +119,7 @@ public class SlideshowWallpaperService extends WallpaperService {
         private final Paint imagePaint = new Paint();
         private AtomicBoolean pending;
         private Bitmap frame;
+        private Matrix faceCrop;
         private Uri shownUri;
         private WallpaperColors colors;
         private boolean visible;
@@ -152,6 +153,7 @@ public class SlideshowWallpaperService extends WallpaperService {
             suspend();
             reload = true;
             frame = null;
+            faceCrop = null;
             colors = null;
             super.onSurfaceDestroyed(holder);
         }
@@ -187,6 +189,7 @@ public class SlideshowWallpaperService extends WallpaperService {
             suspend();
             prefs.unregisterOnSharedPreferenceChangeListener(preferenceListener);
             frame = null;
+            faceCrop = null;
             colors = null;
             super.onDestroy();
         }
@@ -211,14 +214,7 @@ public class SlideshowWallpaperService extends WallpaperService {
         private void schedule() {
             main.removeCallbacks(advance);
             if (active() && !manager.changesOnWake()) {
-                int seconds;
-                try {
-                    seconds = CompatibilityHelpers.getNextAvailableSecondsEntry(
-                            manager.getSecondsBetweenImages(),
-                            getResources().getStringArray(R.array.seconds_values));
-                } catch (NumberFormatException e) {
-                    seconds = 15;
-                }
+                int seconds = manager.getSecondsBetweenImages(getResources());
                 main.postDelayed(advance, SlideshowTiming.delayMillis(seconds));
             }
         }
@@ -233,7 +229,13 @@ public class SlideshowWallpaperService extends WallpaperService {
             if (images.isEmpty()) {
                 renderedWakeGeneration = wakeGeneration;
                 reload = false;
-                setFrame(null, null, null);
+                setFrame(null, null, null, null);
+                return;
+            }
+            if (requestedWake != 0 && !reload && frame != null && images.size() == 1
+                    && images.get(0).equals(shownUri)) {
+                renderedWakeGeneration = requestedWake;
+                appliedWakeGeneration = requestedWake;
                 return;
             }
             int index = shownUri == null ? -1 : images.indexOf(shownUri);
@@ -244,7 +246,8 @@ public class SlideshowWallpaperService extends WallpaperService {
                             requestedWake != appliedWakeGeneration);
             int targetWidth = width;
             int targetHeight = height;
-            boolean fitInside = manager.getTooWideImagesRule(getResources()) == TooWideImagesRule.SCALE_DOWN;
+            TooWideImagesRule displayRule = manager.getTooWideImagesRule(getResources());
+            boolean fitInside = displayRule == TooWideImagesRule.SCALE_DOWN;
             AtomicBoolean cancelled = new AtomicBoolean();
             pending = cancelled;
             // The worker uses only the captured request. Each engine has at most one queued decode.
@@ -271,6 +274,15 @@ public class SlideshowWallpaperService extends WallpaperService {
                         Log.w(TAG, "Unable to compute wallpaper colors", e);
                     }
                 }
+                Matrix crop = null;
+                if (bitmap != null && !cancelled.get() && displayRule == TooWideImagesRule.FACE_CROP) {
+                    try {
+                        crop = FaceCrop.createMatrix(bitmap, targetWidth, targetHeight);
+                    } catch (RuntimeException e) {
+                        Log.w(TAG, "Unable to analyze faces for wallpaper crop", e);
+                    }
+                }
+                Matrix resultCrop = crop;
                 Bitmap result = bitmap;
                 WallpaperColors resultColors = palette;
                 int resultIndex = selected;
@@ -292,9 +304,9 @@ public class SlideshowWallpaperService extends WallpaperService {
                         if (!isPreview()) {
                             manager.setCurrentIndex(resultIndex);
                         }
-                        setFrame(images.get(resultIndex), result, resultColors);
+                        setFrame(images.get(resultIndex), result, resultColors, resultCrop);
                     } else if (!images.contains(shownUri)) {
-                        setFrame(null, null, null);
+                        setFrame(null, null, null, null);
                     }
                     if (needsWakeFrame()) {
                         requestFrame(false);
@@ -305,10 +317,11 @@ public class SlideshowWallpaperService extends WallpaperService {
             });
         }
 
-        private void setFrame(Uri uri, Bitmap bitmap, WallpaperColors palette) {
+        private void setFrame(Uri uri, Bitmap bitmap, WallpaperColors palette, Matrix crop) {
             Uri previous = shownUri;
             shownUri = uri;
             frame = bitmap;
+            faceCrop = crop;
             colors = palette;
             draw();
             if (Build.VERSION.SDK_INT >= 27 && !java.util.Objects.equals(previous, uri)) {
@@ -350,7 +363,8 @@ public class SlideshowWallpaperService extends WallpaperService {
                     }
                     TooWideImagesRule rule = manager.getTooWideImagesRule(getResources());
                     boolean fit = rule == TooWideImagesRule.SCALE_DOWN;
-                    float offset = rule == TooWideImagesRule.SCALE_UP ? .5f : xOffset;
+                    float offset = rule == TooWideImagesRule.SCALE_UP
+                            || rule == TooWideImagesRule.FACE_CROP ? .5f : xOffset;
                     if (rule == TooWideImagesRule.SCROLL_BACKWARD) {
                         offset = 1f - xOffset;
                     }
@@ -360,7 +374,13 @@ public class SlideshowWallpaperService extends WallpaperService {
                             && (xOffset == 0f || xOffset == 1f || manager.getAntiAliasWhileScrolling());
                     imagePaint.setFilterBitmap(filter);
                     imagePaint.setAntiAlias(filter);
-                    canvas.translate(-offset * Math.max(0f, frame.getWidth() * scale - width), 0f);
+                    if (rule == TooWideImagesRule.FACE_CROP && faceCrop != null) {
+                        canvas.drawBitmap(frame, faceCrop, imagePaint);
+                        return;
+                    }
+                    canvas.translate(-offset * Math.max(0f, frame.getWidth() * scale - width),
+                            rule == TooWideImagesRule.FACE_CROP
+                                    ? -.5f * Math.max(0f, frame.getHeight() * scale - height) : 0f);
                     canvas.drawBitmap(frame, ImageLoader.calculateMatrixScaleToFit(
                             frame, width, height, fit), imagePaint);
                 } finally {

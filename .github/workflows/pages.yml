@@ -19,15 +19,25 @@ jobs:
         with:
           ref: fdroid-pages
           persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          path: trusted-source
+          persist-credentials: false
       - name: Check public repository layout
+        env:
+          FDROID_REPO_SHA256: ${{ vars.FDROID_REPO_SHA256 }}
         run: |
           test -f public/fdroid/repo/index.jar
           test -f public/fdroid/repo/entry.jar
           test -f public/fdroid/repo/index-v2.json
           test -z "$(find public -type l -print -quit)"
           test -z "$(find public \( -name '*.jks' -o -name '*.p12' -o -name '*.keystore' -o -name 'config.yml' \) -print -quit)"
-          jarsigner -verify public/fdroid/repo/entry.jar | tee "${RUNNER_TEMP}/verify-index"
-          grep -q '^jar verified\.' "${RUNNER_TEMP}/verify-index"
+          java trusted-source/publishing/VerifyIndex.java public/fdroid/repo/entry.jar entry.json
+          java trusted-source/publishing/VerifyIndex.java public/fdroid/repo/index.jar index.xml
+          if test -e public/fdroid/repo/index-v1.jar; then
+            java trusted-source/publishing/VerifyIndex.java public/fdroid/repo/index-v1.jar index-v1.json
+          fi
           python3 - <<'PYTHON'
           import hashlib
           import json

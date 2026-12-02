@@ -43,6 +43,9 @@ import com.google.android.material.floatingactionbutton.FloatingActionButton;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import android.content.SharedPreferences;
 
 import io.github.doubi88.slideshowwallpaper.R;
 import io.github.doubi88.slideshowwallpaper.listeners.OnSelectListener;
@@ -51,9 +54,18 @@ import io.github.doubi88.slideshowwallpaper.utilities.ImageInfo;
 
 public class ImageListActivity extends AppCompatActivity {
 
-    private SharedPreferencesManager manager;
-
+    private static final ExecutorService playlistWorker = Executors.newSingleThreadExecutor();
     private ImageListAdapter imageListAdapter;
+    private SharedPreferences preferences;
+    private SharedPreferencesManager manager;
+    private final SharedPreferences.OnSharedPreferenceChangeListener playlistListener =
+            (prefs, key) -> {
+                if (SharedPreferencesManager.Ordering.SELECTION.getPreferenceKey().equals(key)) {
+                    imageListAdapter.replaceUris(manager.getImageUris(SharedPreferencesManager.Ordering.SELECTION));
+                }
+            };
+
+
 
     private FloatingActionButton removeButton;
 
@@ -75,7 +87,8 @@ public class ImageListActivity extends AppCompatActivity {
 
         GridLayoutManager layoutManager = new GridLayoutManager(this, 3);
         recyclerView.setLayoutManager(layoutManager);
-        manager = new SharedPreferencesManager(getSharedPreferences(getPackageName() + "_preferences", MODE_PRIVATE));
+        preferences = getSharedPreferences(getPackageName() + "_preferences", MODE_PRIVATE);
+        manager = new SharedPreferencesManager(preferences);
 
         List<Uri> uris = manager.getImageUris(SharedPreferencesManager.Ordering.SELECTION);
 
@@ -102,6 +115,7 @@ public class ImageListActivity extends AppCompatActivity {
             }
         });
         recyclerView.setAdapter(imageListAdapter);
+        preferences.registerOnSharedPreferenceChangeListener(playlistListener);
 
         View addButton = findViewById(R.id.add_button);
         addButton.setOnClickListener(view -> openPicker());
@@ -118,16 +132,21 @@ public class ImageListActivity extends AppCompatActivity {
             builder.setPositiveButton(getString(R.string.positive_action_text), new DialogInterface.OnClickListener() {
                 @Override
                 public void onClick(DialogInterface dialog, int which) {
+                    HashSet<Uri> removed = new HashSet<>();
                     for (ImageInfo imageInfo : selectedImages) {
-                        manager.removeUri(imageInfo.getUri());
-                        try {
-                            getContentResolver().releasePersistableUriPermission(
-                                    imageInfo.getUri(), Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                        } catch (SecurityException | IllegalArgumentException ignored) {
-                            // The provider may already have removed the grant.
-                        }
+                        removed.add(imageInfo.getUri());
                     }
-                    imageListAdapter.delete(selectedImages);
+                    playlistWorker.execute(() -> {
+                        manager.removeUris(removed);
+                        for (Uri uri : removed) {
+                            try {
+                                getContentResolver().releasePersistableUriPermission(uri,
+                                        Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                            } catch (SecurityException | IllegalArgumentException ignored) {
+                                // The provider may already have removed the grant.
+                            }
+                        }
+                    });
                 }
             });
 
@@ -166,33 +185,40 @@ public class ImageListActivity extends AppCompatActivity {
     }
 
     private void imagePickerCallback(List<Uri> uris) {
-        List<Uri> accessible = new ArrayList<>(uris.size());
-        for (Uri uri : uris) {
-            if (takePermission(uri)) {
-                accessible.add(uri);
-            }
+        if (uris.isEmpty()) {
+            return;
         }
-        imageListAdapter.addUris(manager.addUris(accessible));
-        if (accessible.size() < uris.size()) {
-            Toast.makeText(this, R.string.photo_access_failed, Toast.LENGTH_LONG).show();
-        }
-    }
-
-    private boolean takePermission(Uri uri) {
-        if (uri == null) {
-            return false;
-        }
-        try {
+        playlistWorker.execute(() -> {
             ContentResolver resolver = getContentResolver();
-            resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            for (android.content.UriPermission grant : resolver.getPersistedUriPermissions()) {
-                if (grant.isReadPermission() && uri.equals(grant.getUri())) {
-                    return true;
+            for (Uri uri : uris) {
+                try {
+                    resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                } catch (SecurityException | IllegalArgumentException ignored) {
+                    // Reconcile the entire selection against the actual grants below.
                 }
             }
-        } catch (SecurityException | IllegalArgumentException ignored) {
-            // An unavailable URI cannot be added for later use.
-        }
-        return false;
+            HashSet<Uri> readable = new HashSet<>();
+            for (android.content.UriPermission grant : resolver.getPersistedUriPermissions()) {
+                if (grant.isReadPermission()) {
+                    readable.add(grant.getUri());
+                }
+            }
+            List<Uri> accessible = new ArrayList<>(uris);
+            accessible.retainAll(readable);
+            manager.addUris(accessible);
+            if (accessible.size() < uris.size()) {
+                runOnUiThread(() -> {
+                    if (!isDestroyed() && !isFinishing()) {
+                        Toast.makeText(this, R.string.photo_access_failed, Toast.LENGTH_LONG).show();
+                    }
+                });
+            }
+        });
+    }
+
+    @Override
+    protected void onDestroy() {
+        preferences.unregisterOnSharedPreferenceChangeListener(playlistListener);
+        super.onDestroy();
     }
 }

@@ -43,7 +43,9 @@
         <item>scroll_backward</item>
         <item>scale_down</item>
         <item>scale_up</item>
+        <item>face_crop</item>
     </string-array>
+    <string name="default_interval_seconds" translatable="false">15</string>
     <string-array name="seconds_values">
         <item>10</item>
         <item>15</item>
@@ -55,7 +57,7 @@
         <item>21600</item>
         <item>43200</item>
         <item>86400</item>
-        <item>127800</item>
+        <item>172800</item>
         <item>604800</item>
     </string-array>
 

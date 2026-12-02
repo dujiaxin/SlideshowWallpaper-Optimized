@@ -12,6 +12,10 @@ import androidx.test.platform.app.InstrumentationRegistry;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
+import io.github.doubi88.slideshowwallpaper.preferences.SharedPreferencesManager;
+import io.github.doubi88.slideshowwallpaper.preferences.SharedPreferencesManager.Ordering;
+import java.util.Arrays;
+import java.util.Collections;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -30,6 +34,28 @@ import static org.junit.Assert.assertTrue;
 @RunWith(AndroidJUnit4.class)
 public class WallpaperInstrumentedTest {
     private final Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+
+    @Test
+    public void upgradesLegacyPlaylistsPreservingOrderAndIndex() {
+        android.content.SharedPreferences prefs = context.getSharedPreferences("playlist-test", 0);
+        Uri first = Uri.parse("content://photos/a;b");
+        Uri second = Uri.parse("content://photos/c");
+        prefs.edit().clear()
+                .putString("pick_images", first + ";" + second)
+                .putString("uri_list_random", second + ";" + first)
+                .putString("seconds", "127800")
+                .putInt("last_index", 1).commit();
+        SharedPreferencesManager manager = new SharedPreferencesManager(prefs);
+        assertEquals(Arrays.asList(first, second), manager.getImageUris(Ordering.SELECTION));
+        assertEquals(Arrays.asList(second, first), manager.getImageUris(Ordering.RANDOM));
+        assertEquals(1, manager.getCurrentIndex());
+        assertEquals(48 * 3600, manager.getSecondsBetweenImages(context.getResources()));
+        Uri third = Uri.parse("content://photos/x;content://embedded");
+        manager.addUris(Arrays.asList(third, first));
+        manager.removeUris(Collections.singleton(second));
+        SharedPreferencesManager reopened = new SharedPreferencesManager(prefs);
+        assertEquals(Arrays.asList(first, third), reopened.getImageUris(Ordering.SELECTION));
+    }
 
     @Test
     public void hasSeparateInstallationIdentity() {

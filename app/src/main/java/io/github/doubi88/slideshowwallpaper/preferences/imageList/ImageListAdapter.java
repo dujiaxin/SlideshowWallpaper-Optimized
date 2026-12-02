@@ -99,16 +99,6 @@ public class ImageListAdapter extends RecyclerView.Adapter<ImageInfoViewHolder> 
         return uris.size();
     }
 
-    public void delete(HashSet<ImageInfo> imageInfos) {
-        for (ImageInfo imageInfo : imageInfos){
-            int index = uris.indexOf(imageInfo.getUri());
-            uris.remove(index);
-            notifyItemRemoved(index);
-        }
-        selectedImages.clear();
-        notifyListeners();
-    }
-
     private void select(ImageInfo info){
         selectedImages.add(info);
         for (OnSelectListener listener: this.listeners){
@@ -127,10 +117,14 @@ public class ImageListAdapter extends RecyclerView.Adapter<ImageInfoViewHolder> 
         return this.selectedImages;
     }
 
-    public void addUris(List<Uri> uris) {
-        int oldSize = this.uris.size();
-        this.uris.addAll(uris);
-
-        notifyItemRangeInserted(oldSize, uris.size());
+    public void replaceUris(List<Uri> updated) {
+        HashSet<ImageInfo> present = new HashSet<>();
+        for (Uri uri : updated) {
+            present.add(new ImageInfo(uri, null));
+        }
+        selectedImages.retainAll(present);
+        uris = new ArrayList<>(updated);
+        notifyDataSetChanged();
+        notifyListeners();
     }
 }

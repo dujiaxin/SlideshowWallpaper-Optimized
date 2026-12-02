@@ -35,12 +35,11 @@ import androidx.preference.PreferenceFragmentCompat;
 
 import io.github.doubi88.slideshowwallpaper.R;
 import io.github.doubi88.slideshowwallpaper.SlideshowWallpaperService;
-import io.github.doubi88.slideshowwallpaper.utilities.CompatibilityHelpers;
 import io.github.doubi88.slideshowwallpaper.infoScreen.InfoScreenActivity;
 import io.github.doubi88.slideshowwallpaper.preferences.imageList.ImageListActivity;
 
 public class WallpaperPreferencesFragment extends PreferenceFragmentCompat {
-    public static int DEFAULT_SECONDS = 60;
+    private SharedPreferencesManager manager;
     private final SharedPreferences.OnSharedPreferenceChangeListener summaryListener =
             (preferences, key) -> {
                 if (key != null) {
@@ -50,6 +49,7 @@ public class WallpaperPreferencesFragment extends PreferenceFragmentCompat {
 
     @Override
     public void onCreatePreferences(Bundle savedInstanceState, String rootKey) {
+        manager = new SharedPreferencesManager(getPreferenceManager().getSharedPreferences());
         addPreferencesFromResource(R.xml.wallpaper_preferences);
         findPreference(getString(R.string.preference_add_images_key)).setIntent(
                 new Intent(requireContext(), ImageListActivity.class));
@@ -115,8 +115,7 @@ public class WallpaperPreferencesFragment extends PreferenceFragmentCompat {
         }
         if (res != null) {
             if (key.equals(res.getString(R.string.preference_add_images_key))) {
-                SharedPreferencesManager prefManager = new SharedPreferencesManager(sharedPreferences);
-                int imagesCount = prefManager.getImageUris(SharedPreferencesManager.Ordering.SELECTION).size();
+                int imagesCount = manager.getImageUrisCount();
 
                 int maxCount = 128;
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -126,14 +125,7 @@ public class WallpaperPreferencesFragment extends PreferenceFragmentCompat {
             } else if (key.equals(res.getString(R.string.preference_seconds_key))) {
                 String[] seconds = res.getStringArray(R.array.seconds);
                 String[] secondsValues = res.getStringArray(R.array.seconds_values);
-                String currentValue = sharedPreferences.getString(key, String.valueOf(DEFAULT_SECONDS));
-                int intValue = DEFAULT_SECONDS;
-                try {
-                    intValue = Integer.parseInt(currentValue);
-                } catch (NumberFormatException e) {
-                    intValue = DEFAULT_SECONDS;
-                }
-                int currentIntValue = CompatibilityHelpers.getNextAvailableSecondsEntry(intValue, secondsValues);
+                int currentIntValue = manager.getSecondsBetweenImages(res);
                 int index = getIndex(secondsValues, String.valueOf(currentIntValue));
                 findPreference(key).setSummary(seconds[index]);
             } else if (key.equals(res.getString(R.string.preference_ordering_key))) {

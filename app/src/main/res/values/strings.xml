@@ -75,6 +75,7 @@
         <item>Scroll with home screens in opposite direction</item>
         <item>Scale down to fit</item>
         <item>Scale up to fit</item>
+        <item>Face-aware crop</item>
     </string-array>
     <string-array name="seconds">
         <item>10 sec</item>

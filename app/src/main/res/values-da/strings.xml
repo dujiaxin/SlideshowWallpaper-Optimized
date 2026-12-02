@@ -69,6 +69,7 @@
         <item>Scroll med hjemmeskærmen i modsat retning</item>
         <item>Nedskalér så billedet passer</item>
         <item>Opskalér så billedet passer</item>
+        <item>Beskær med fokus på ansigter</item>
     </string-array>
     <string-array name="seconds">
         <item>10 sek</item>

@@ -71,6 +71,7 @@
         <item>Desplazar en la dirección contraria a la pantalla de inicio</item>
         <item>Reducir para que encaje</item>
         <item>Aumentar para que encaje</item>
+        <item>Recorte centrado en los rostros</item>
     </string-array>
     <string-array name="seconds">
         <item>10 segundos</item>
